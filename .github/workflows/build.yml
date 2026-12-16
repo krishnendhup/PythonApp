@@ -86,13 +86,15 @@ jobs:
       run: pip install -r requirements-dev.txt
 
     - name: Set up Snyk CLI
+      id: setup-snyk
       uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
 
     - name: Snyk Open Source (dependencies)
       run: snyk test --file=requirements-dev.txt --package-manager=pip --severity-threshold=high --sarif-file-output=snyk-oss.sarif
 
+    # Run even if the dependency scan found issues, but not if setup failed
     - name: Snyk Code (source)
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.setup-snyk.outcome == 'success' }}
       run: snyk code test --severity-threshold=high --sarif-file-output=snyk-code.sarif
 
     - name: Upload Snyk Open Source results
