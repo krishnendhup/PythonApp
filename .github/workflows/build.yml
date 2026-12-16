@@ -8,6 +8,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -53,8 +56,61 @@ jobs:
     - name: Run pytest
       run: pytest -v
 
+  snyk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Check Snyk token
+      run: |
+        if [ -z "$SNYK_TOKEN" ]; then
+          echo "::error::SNYK_TOKEN secret is not set. Add it under Settings > Secrets and variables > Actions."
+          exit 1
+        fi
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: pip
+        cache-dependency-path: requirements-dev.txt
+
+    # Snyk resolves pip dependencies from the installed environment
+    - name: Install dev dependencies
+      run: pip install -r requirements-dev.txt
+
+    - name: Set up Snyk CLI
+      uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+
+    - name: Snyk Open Source (dependencies)
+      run: snyk test --file=requirements-dev.txt --package-manager=pip --severity-threshold=high --sarif-file-output=snyk-oss.sarif
+
+    - name: Snyk Code (source)
+      if: ${{ !cancelled() }}
+      run: snyk code test --severity-threshold=high --sarif-file-output=snyk-code.sarif
+
+    - name: Upload Snyk Open Source results
+      if: ${{ !cancelled() && hashFiles('snyk-oss.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: snyk-oss.sarif
+        category: snyk-open-source
+
+    - name: Upload Snyk Code results
+      if: ${{ !cancelled() && hashFiles('snyk-code.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: snyk-code.sarif
+        category: snyk-code
+
   build:
-    needs: [lint, test]
+    needs: [lint, test, snyk]
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
