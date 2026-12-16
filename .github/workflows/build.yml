@@ -1,4 +1,4 @@
-name: Multi-Platform Build
+name: CI
 
 on:
   push:
@@ -9,7 +9,52 @@ on:
       - main
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: pip
+        cache-dependency-path: requirements-dev.txt
+
+    - name: Install dev dependencies
+      run: pip install -r requirements-dev.txt
+
+    - name: Ruff lint
+      run: ruff check --output-format=github .
+
+    - name: Ruff format check
+      run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+        cache: pip
+        cache-dependency-path: requirements-dev.txt
+
+    - name: Install dev dependencies
+      run: pip install -r requirements-dev.txt
+
+    - name: Run pytest
+      run: pytest -v
+
   build:
+    needs: [lint, test]
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -44,12 +89,6 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install pyinstaller
-
-    - name: Test Python script
-      run: |
-        python hello_world.py > output.txt
-        grep -q "Hello, World!" output.txt || (echo "Test failed: Expected output not found" && exit 1)
-        echo "✓ Python script test passed"
 
     - name: Build executable
       run: |
